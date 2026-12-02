@@ -76,32 +76,67 @@ namespace BTCPayServer.Plugins.ShopifyPlugin.Clients
 
             return (storeUrl, token.Issuer);
         }
-		public async Task<AccessTokenResponse> GetAccessToken(string shopUrl, string sessionId)
-		{
-			ValidateSessionToken(sessionId);
-			var body = new JObject()
-			{
-				["client_id"] = _credentials.ClientId,
-				["client_secret"] = _credentials.ClientSecret,
-				["grant_type"] = "urn:ietf:params:oauth:grant-type:token-exchange",
-				["subject_token"] = sessionId,
-				["subject_token_type"] = "urn:ietf:params:oauth:token-type:id_token",
-				["requested_token_type"] = "urn:shopify:params:oauth:token-type:offline-access-token"
-			};
+
+        public async Task<AccessTokenResponse> GetAccessToken(string shopUrl, string sessionId)
+        {
+            ValidateSessionToken(sessionId);
+            return await PostTokenRequest(shopUrl, new JObject()
+            {
+                ["client_id"] = _credentials.ClientId,
+                ["client_secret"] = _credentials.ClientSecret,
+                ["grant_type"] = "urn:ietf:params:oauth:grant-type:token-exchange",
+                ["subject_token"] = sessionId,
+                ["subject_token_type"] = "urn:ietf:params:oauth:token-type:id_token",
+                ["requested_token_type"] = "urn:shopify:params:oauth:token-type:offline-access-token",
+                ["expiring"] = "1"
+            });
+        }
+
+        public Task<AccessTokenResponse> RefreshAccessToken(string shopUrl, string refreshToken)
+        {
+            return PostTokenRequest(shopUrl, new JObject()
+            {
+                ["client_id"] = _credentials.ClientId,
+                ["client_secret"] = _credentials.ClientSecret,
+                ["grant_type"] = "refresh_token",
+                ["refresh_token"] = refreshToken
+            });
+        }
+
+        public Task<AccessTokenResponse> MigrateToExpiring(string shopUrl, string nonExpiringToken)
+        {
+            return PostTokenRequest(shopUrl, new JObject()
+            {
+                ["client_id"] = _credentials.ClientId,
+                ["client_secret"] = _credentials.ClientSecret,
+                ["grant_type"] = "urn:ietf:params:oauth:grant-type:token-exchange",
+                ["subject_token"] = nonExpiringToken,
+                ["subject_token_type"] = "urn:shopify:params:oauth:token-type:offline-access-token",
+                ["requested_token_type"] = "urn:shopify:params:oauth:token-type:offline-access-token",
+                ["expiring"] = "1"
+            });
+        }
+
+        private async Task<AccessTokenResponse> PostTokenRequest(string shopUrl, JObject body)
+        {
             if (!TryNormalizeShopUrl(shopUrl, out var safeShopUrl))
                 throw new ShopifyApiException("Invalid shop URL");
 
-            var req = new HttpRequestMessage(HttpMethod.Post, $"{safeShopUrl}/admin/oauth/access_token");
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{safeShopUrl}/admin/oauth/access_token");
             req.Content = new StringContent(body.ToString(), Encoding.UTF8, "application/json");
-			req.Headers.Add("Accept", "application/json");
-			using var resp = await _httpClient.SendAsync(req);
-			var strResp = await resp.Content?.ReadAsStringAsync();
-			if (!resp.IsSuccessStatusCode)
-				throw new ShopifyApiException($"Error while getting access token (HTTP {resp.StatusCode}): {strResp}");
-			return JsonConvert.DeserializeObject<AccessTokenResponse>(strResp);
-		}
+            req.Headers.Add("Accept", "application/json");
+            using var resp = await _httpClient.SendAsync(req);
+            var strResp = await resp.Content.ReadAsStringAsync();
+            if (!resp.IsSuccessStatusCode)
+                throw new ShopifyTokenException(resp.StatusCode, strResp);
 
-		public bool VerifyWebhookSignature(string body, string hmac, string webhookSecret)
+            var token = JsonConvert.DeserializeObject<AccessTokenResponse>(strResp);
+            if (string.IsNullOrEmpty(token?.AccessToken))
+                throw new ShopifyApiException("Shopify returned a token response without an access token");
+            return token;
+        }
+
+        public bool VerifyWebhookSignature(string body, string hmac, string webhookSecret)
 		{
 			var keyBytes = Encoding.UTF8.GetBytes(webhookSecret);
 			using (var hmacObj = new HMACSHA256(keyBytes))
@@ -444,7 +479,7 @@ namespace BTCPayServer.Plugins.ShopifyPlugin.Clients
             {
                 throw new ShopifyApiException("Shopify returned a response that isn't JSON");
             }
-            if (json["errors"] is JArray { Count: > 0 } errors)
+            if (json["errors"] is JArray { Count: > 0 } errors && (json["data"] is null || json["data"].Type == JTokenType.Null))
                 throw new ShopifyApiException(errors[0]?["message"]?.ToString() ?? "Shopify GraphQL error");
             return json;
         }

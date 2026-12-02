@@ -35,6 +35,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.CodeAnalysis;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
 using NBitcoin;
 using Newtonsoft.Json;
@@ -59,6 +60,7 @@ public class UIShopifyV2Controller : Controller
     private readonly PayoutMethodHandlerDictionary _payoutHandlers;
     private readonly ApplicationDbContextFactory _dbContextFactory;
     private readonly PullPaymentHostedService _paymentHostedService;
+    private readonly ILogger<UIShopifyV2Controller> _logger;
 
     public UIShopifyV2Controller
 		(StoreRepository storeRepo,
@@ -73,9 +75,11 @@ public class UIShopifyV2Controller : Controller
         ShopifyClientFactory shopifyClientFactory,
         PayoutMethodHandlerDictionary payoutHandlers,
         ApplicationDbContextFactory dbContextFactory,
-        PullPaymentHostedService paymentHostedService)
-	{
-		_storeRepo = storeRepo;
+        PullPaymentHostedService paymentHostedService,
+        ILogger<UIShopifyV2Controller> logger)
+    {
+        _logger = logger;
+        _storeRepo = storeRepo;
 		_rateProvider = rateProvider;
 		_defaultRules = defaultRules;
         _payoutHandlers = payoutHandlers;
@@ -152,47 +156,43 @@ public class UIShopifyV2Controller : Controller
 				return ShopifyAdminView();
 			}
 
-			var vm = new ShopifyAdminViewModel() { ShopName = GetShopName(t.ShopUrl) };
-			var settings = await _storeRepo.GetSettingAsync<ShopifyStoreSettings>(storeId, ShopifyStoreSettings.SettingsName) ?? new ShopifyStoreSettings(); // Should not be null as we have appClient
-			if (settings.Setup?.ShopUrl is null || settings.Setup?.AccessToken is null)
-			{
-				this.TempData.SetStatusMessageModel(new StatusMessageModel()
-				{
-					Message = "Shopify plugin successfully configured",
-					Severity = StatusMessageModel.StatusSeverity.Success
-				});
-				settings.Setup ??= new ();
-				settings.Setup.ShopUrl = t.ShopUrl;
-				settings.Setup.AccessToken = accessToken.AccessToken;
-				vm.Configured = true;
-				await _storeRepo.UpdateSetting(storeId, ShopifyStoreSettings.SettingsName, settings);
-			}
-			else
-			{
-				if (settings.Setup?.ShopUrl != t.ShopUrl)
-				{
-					this.TempData.SetStatusMessageModel(new StatusMessageModel()
-					{
-						Message = "The Shopify plugin is configured with a different store. Reset this configuration if you want to re-configure the plugin.",
-						Severity = StatusMessageModel.StatusSeverity.Error
-					});
-				}
-				else
-				{
-					this.TempData.SetStatusMessageModel(new StatusMessageModel()
-					{
-						Message = "The Shopify plugin is already configured",
-						Severity = StatusMessageModel.StatusSeverity.Success
-					});
-					vm.Configured = true;
-					if (settings.Setup?.AccessToken != accessToken.AccessToken)
-					{
-						settings.Setup ??= new ();
-						settings.Setup.AccessToken = accessToken.AccessToken;
-						await _storeRepo.UpdateSetting(storeId, ShopifyStoreSettings.SettingsName, settings);
-					}
-				}
-			}
+            var vm = new ShopifyAdminViewModel() { ShopName = GetShopName(t.ShopUrl) };
+            using (await ShopifyClientFactory.TokenService.LockStore(storeId))
+            {
+                var settings = await _storeRepo.GetSettingAsync<ShopifyStoreSettings>(storeId, ShopifyStoreSettings.SettingsName) ?? new ShopifyStoreSettings();
+                if (settings.Setup?.ShopUrl is null || settings.Setup?.AccessToken is null)
+                {
+                    this.TempData.SetStatusMessageModel(new StatusMessageModel()
+                    {
+                        Message = "Shopify plugin successfully configured",
+                        Severity = StatusMessageModel.StatusSeverity.Success
+                    });
+                    settings.Setup ??= new();
+                    settings.Setup.ShopUrl = t.ShopUrl;
+                    settings.Setup.ApplyToken(accessToken);
+                    vm.Configured = true;
+                    await _storeRepo.UpdateSetting(storeId, ShopifyStoreSettings.SettingsName, settings);
+                }
+                else if (settings.Setup.ShopUrl != t.ShopUrl)
+                {
+                    this.TempData.SetStatusMessageModel(new StatusMessageModel()
+                    {
+                        Message = "The Shopify plugin is configured with a different store. Reset this configuration if you want to re-configure the plugin.",
+                        Severity = StatusMessageModel.StatusSeverity.Error
+                    });
+                }
+                else
+                {
+                    this.TempData.SetStatusMessageModel(new StatusMessageModel()
+                    {
+                        Message = "The Shopify plugin is already configured",
+                        Severity = StatusMessageModel.StatusSeverity.Success
+                    });
+                    vm.Configured = true;
+                    settings.Setup.ApplyToken(accessToken);
+                    await _storeRepo.UpdateSetting(storeId, ShopifyStoreSettings.SettingsName, settings);
+                }
+            }
 			return ShopifyAdminView(vm);
 		}
 		return RedirectToAction(nameof(Settings), new { storeId });
@@ -382,19 +382,27 @@ public class UIShopifyV2Controller : Controller
     {
         if (checkout_token is null || !CheckoutTokenFormat.IsMatch(checkout_token))
             return BadRequest("Invalid checkout token");
-        var client = await this.ShopifyClientFactory.CreateAPIClient(storeId);
-        if (client is null)
-            return BadRequest("Shopify plugin isn't configured properly");
 
+        ShopifyApiClient? client;
         ShopifyOrder? order;
         try
         {
+            client = await this.ShopifyClientFactory.CreateAPIClient(storeId);
+            if (client is null)
+                return BadRequest("Shopify plugin isn't configured properly");
             order = await client.GetOrderByCheckoutToken(checkout_token, true);
+        }
+        catch (ShopifyReconnectRequiredException e)
+        {
+            _logger.LogWarning("Shopify checkout {CheckoutToken}: the store must reconnect the app: {Message}", checkout_token, e.Message);
+            return StatusCode(503, "This store's payment setup needs attention, please contact the merchant");
         }
         catch (Exception e) when (e is HttpRequestException or ShopifyApiException or TaskCanceledException)
         {
+            _logger.LogWarning(e, "Shopify checkout {CheckoutToken}: fetching the order failed: {Message}", checkout_token, e.Message);
             return StatusCode(503, "Shopify is unavailable right now, please try again in a moment");
         }
+
         var store = await _storeRepo.FindStore(storeId);
         if (order is null || store is null)
             return BadRequest("Invalid checkout token");

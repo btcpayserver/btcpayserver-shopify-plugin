@@ -1,3 +1,4 @@
+using System;
 using BTCPayServer.Abstractions.Contracts;
 using BTCPayServer.Abstractions.Extensions;
 using BTCPayServer.Abstractions.Models;
@@ -20,6 +21,8 @@ public class Plugin : BaseBTCPayServerPlugin
         services.AddUIExtension("header-nav", "ShopifyPluginHeaderNav");
         services.AddStartupTask<ShopifyRateLimitStartupTask>();
         services.AddSingleton<ShopifyClientFactory>();
+        services.AddSingleton<ShopifyTokenService>();
+        services.AddScheduledTask<ShopifyTokenBackgroundService>(TimeSpan.FromMinutes(6));
         services.AddHostedService<ShopifyHostedService>();
         RegisterShopifyEmailTriggers(services);
     }

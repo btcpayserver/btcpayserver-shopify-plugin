@@ -31,18 +31,21 @@ namespace BTCPayServer.Plugins.ShopifyPlugin.Services
 	    public IConfiguration Configuration { get; set; }
 	    public BTCPayServerOptions Options { get; }
 
-	    public ShopifyClientFactory(IHttpClientFactory httpClientFactory, StoreRepository storeRepository, IConfiguration configuration, BTCPayServerOptions options)
+	    public ShopifyClientFactory(IHttpClientFactory httpClientFactory, StoreRepository storeRepository, 
+			IConfiguration configuration, BTCPayServerOptions options, ShopifyTokenService tokenService)
 		{
 			HttpClientFactory = httpClientFactory;
 			StoreRepository = storeRepository;
 			Configuration = configuration;
-			Options = options;
+            TokenService = tokenService;
+            Options = options;
 		}
 
 		public IHttpClientFactory HttpClientFactory { get; }
 		public StoreRepository StoreRepository { get; }
+        public ShopifyTokenService TokenService { get; }
 
-		public AppDeployerClient CreateAppDeployer()
+        public AppDeployerClient CreateAppDeployer()
 		{
 			var deployerUrl = Configuration["SHOPIFY_PLUGIN_DEPLOYER"];
 			if (string.IsNullOrEmpty(deployerUrl))
@@ -67,11 +70,13 @@ namespace BTCPayServer.Plugins.ShopifyPlugin.Services
         public async Task<ShopifyApiClient?> CreateAPIClient(string storeId)
         {
             var settings = await GetSettings(storeId);
-            if (settings?.Setup is { ShopUrl: string shopUrl, AccessToken: string accessToken } &&
-                ShopifyAppClient.TryNormalizeShopUrl(shopUrl, out var safeShopUrl))
-                return new ShopifyApiClient(HttpClientFactory.CreateClient("SHOPIFY_API_CLIENT"), safeShopUrl, new ShopifyApiClientCredentials.AccessToken(accessToken));
-            return null;
+            if (settings?.Setup is not { ShopUrl: string shopUrl, AccessToken: not null } || !ShopifyAppClient.TryNormalizeShopUrl(shopUrl, out var safeShopUrl))
+                return null;
+
+            var accessToken = await TokenService.GetAccessToken(storeId);
+            return new ShopifyApiClient(HttpClientFactory.CreateClient("SHOPIFY_API_CLIENT"), safeShopUrl, new ShopifyApiClientCredentials.AccessToken(accessToken));
         }
+
         public async Task<ShopifyAppClient?> CreateAppClient(string storeId)
 		{
 			var settings = await GetSettings(storeId);
