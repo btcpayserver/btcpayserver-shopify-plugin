@@ -22,7 +22,7 @@ public class Plugin : BaseBTCPayServerPlugin
         services.AddStartupTask<ShopifyRateLimitStartupTask>();
         services.AddSingleton<ShopifyClientFactory>();
         services.AddSingleton<ShopifyTokenService>();
-        services.AddScheduledTask<ShopifyTokenBackgroundService>(TimeSpan.FromMinutes(6));
+        services.AddScheduledTask<ShopifyTokenBackgroundService>(TimeSpan.FromDays(1));
         services.AddHostedService<ShopifyHostedService>();
         RegisterShopifyEmailTriggers(services);
     }

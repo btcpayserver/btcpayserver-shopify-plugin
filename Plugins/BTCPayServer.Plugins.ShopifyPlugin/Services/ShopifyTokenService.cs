@@ -20,6 +20,7 @@ public class ShopifyTokenService
         _httpClientFactory = httpClientFactory;
     }
 
+    // https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens#offline-access-tokens
     public async Task<string> GetAccessToken(string storeId, bool force = false, CancellationToken ct = default)
     {
         using var _ = await LockStore(storeId, ct);
