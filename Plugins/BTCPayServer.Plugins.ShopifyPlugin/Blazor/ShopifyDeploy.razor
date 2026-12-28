@@ -40,6 +40,11 @@
                 this.FormError = "Shopify store not configured";
                 return;
             }
+            if (!Regex.IsMatch(clientId, @"\A[a-f0-9]{32}\z"))
+            {
+                this.FormError = "The saved client id is invalid. Reset the app settings and enter it again.";
+                return;
+            }
             _CanDeploy = false;
             logs.Clear();
             logs.AppendLine("Deployment started");

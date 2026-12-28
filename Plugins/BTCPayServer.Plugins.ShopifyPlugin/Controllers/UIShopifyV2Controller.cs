@@ -212,14 +212,14 @@ public class UIShopifyV2Controller : Controller
 		{
 			vm.ClientId ??= "";
 			vm.ClientId = vm.ClientId.Trim();
-			if (!Regex.IsMatch(vm.ClientId, "[a-f0-9]{32,32}"))
+            if (!Regex.IsMatch(vm.ClientId, @"\A[a-f0-9]{32}\z"))
 			{
 				ModelState.AddModelError(nameof(vm.ClientId), "Invalid client id");
 			}
 			vm.ClientSecret ??= "";
 			vm.ClientSecret = vm.ClientSecret.Trim();
-			if (!Regex.IsMatch(vm.ClientSecret, "[a-f0-9]{32,32}"))
-			{
+            if (!Regex.IsMatch(vm.ClientSecret, @"\A[a-f0-9]{32}\z"))
+            {
 				ModelState.AddModelError(nameof(vm.ClientSecret), "Invalid client secret");
 			}
 			if (!ModelState.IsValid)
