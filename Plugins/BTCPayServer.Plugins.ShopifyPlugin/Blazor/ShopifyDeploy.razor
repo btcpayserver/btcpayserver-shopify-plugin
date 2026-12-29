@@ -40,6 +40,11 @@
                 this.FormError = "Shopify store not configured";
                 return;
             }
+            if (!Regex.IsMatch(clientId, @"\A[a-f0-9]{32}\z"))
+            {
+                this.FormError = "The saved client id is invalid. Reset the app settings and enter it again.";
+                return;
+            }
             _CanDeploy = false;
             logs.Clear();
             logs.AppendLine("Deployment started");
@@ -171,7 +176,7 @@
     {
         <div class="alert alert-danger text-break" role="alert">@FormError</div>
     }
-    <p>Go to the <a href="https://partners.shopify.com/" rel="noreferrer noopener" target="_blank">Shopify Partner portal</a>: Settings → Scroll down → CLI Token → Manage Tokens → Generate new token, then copy the token. We are not storing this token, so feel free to revoke it after deployment. Please refer to <a href="https://docs.btcpayserver.org/ShopifyV2/#set-up-a-shopify-app" rel="noreferrer noopener" target="_blank">our documentation</a> if you experience any issues.</p>
+    <p>Please refer to <a href="https://docs.btcpayserver.org/ShopifyV2/#set-up-a-shopify-app" rel="noreferrer noopener" target="_blank">our documentation</a> to know how to generate token for this step and for any issues you experience. Please note, we are not storing this token, so feel free to revoke it after deployment..</p>
     <div class="form-group">
         <label for="deployViewModel.AppName" class="form-label">App name</label>
         <InputText @bind-Value="deployViewModel.AppName" Class="form-control"/>
