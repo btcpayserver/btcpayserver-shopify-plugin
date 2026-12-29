@@ -218,7 +218,7 @@ public class UIShopifyV2Controller : Controller
 			}
 			vm.ClientSecret ??= "";
 			vm.ClientSecret = vm.ClientSecret.Trim();
-            if (!Regex.IsMatch(vm.ClientSecret, @"\A[a-f0-9]{32}\z"))
+            if (!Regex.IsMatch(vm.ClientSecret, @"\A(shpss_)?[a-f0-9]{32}\z"))
             {
 				ModelState.AddModelError(nameof(vm.ClientSecret), "Invalid client secret");
 			}
