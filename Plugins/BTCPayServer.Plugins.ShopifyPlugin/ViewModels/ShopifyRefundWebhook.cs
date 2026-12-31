@@ -11,9 +11,28 @@ public class ShopifyRefundWebhook
     [JsonProperty("refund_line_items")]
     public List<ShopifyRefundLineItem> RefundLineItems { get; set; } = new();
 
-    [JsonProperty("order_adjustments")]
-    public List<ShopifyOrderAdjustment> OrderAdjustments { get; set; } = new();
+    [JsonProperty("transactions")]
+    public List<ShopifyRefundTransaction> Transactions { get; set; } = new();
+
+    /*[JsonProperty("order_adjustments")]
+    public List<ShopifyOrderAdjustment> OrderAdjustments { get; set; } = new();*/
 }
+
+public class ShopifyRefundTransaction
+{
+    [JsonProperty("kind")]
+    public string Kind { get; set; }
+
+    [JsonProperty("status")]
+    public string Status { get; set; }
+
+    [JsonProperty("amount")]
+    public decimal Amount { get; set; }
+
+    [JsonProperty("currency")]
+    public string Currency { get; set; }
+}
+
 
 public class ShopifyRefundLineItem
 {

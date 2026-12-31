@@ -591,16 +591,13 @@ public class UIShopifyV2Controller : Controller
         if (refundPayload == null || refundPayload.OrderId <= 0)
             return BadRequest("Invalid refund payload");
 
-        // refund_line_items contains the actual product to be refunded refunds
-        var lineItemsRefundAmount = refundPayload.RefundLineItems.Sum(item => Math.Abs(item.Subtotal));
-
-        // order_adjustments contains shipping refunds, restocking fees, and discrepancies
-        var adjustmentsRefundAmount = refundPayload.OrderAdjustments
-            .Where(adj => adj.RefundId.HasValue && adj.RefundId.Value > 0).Sum(adj => Math.Abs(adj.Amount));
-
-        var totalRefundAmount = lineItemsRefundAmount + adjustmentsRefundAmount;
+        // Transactions are the money actually returned to the customer
+        var refundTransactions = refundPayload.Transactions.Where(t => string.Equals(t.Kind, "refund", StringComparison.OrdinalIgnoreCase)
+             && string.Equals(t.Status, "success", StringComparison.OrdinalIgnoreCase)).ToList();
+        var totalRefundAmount = refundTransactions.Sum(t => t.Amount);
         if (totalRefundAmount <= 0)
-            return BadRequest("No valid refund amount found in order adjustments");
+            return BadRequest("No refund transaction found");
+
 
         var emailSender = await _emailSenderFactory.GetEmailSender(storeId);
         var isEmailSettingsConfigured = (await emailSender.GetEmailSettings() ?? new EmailSettings()).IsComplete();
@@ -623,6 +620,9 @@ public class UIShopifyV2Controller : Controller
 
         if (invoice.StoreId != storeId || invoice.GetShopifyOrderId() != refundPayload.OrderId)
             return BadRequest("Invoice does not belong to this store or order");
+
+        if (refundTransactions.Any(t => !string.Equals(t.Currency, invoice.Currency, StringComparison.OrdinalIgnoreCase)))
+            return BadRequest("Refund currency does not match the invoice currency");
 
         if (totalRefundAmount > invoice.Price)
             return BadRequest($"Refund amount {totalRefundAmount} exceeds the invoice amount {invoice.Price} {invoice.Currency}");
